@@ -21,6 +21,12 @@ from octodns.record import Record
 # TODO: remove __VERSION__ with the next major version release
 __version__ = __VERSION__ = '1.0.1'
 
+# Record.managed_by and the record argument to supports_warn_or_except
+# both arrived after octoDNS 1.23.0. This flag and the helpers that use
+# it can be removed once octodns>1.23.0 is this provider's minimum
+# required version.
+_HAS_MANAGED_BY = hasattr(Record, 'managed_by')
+
 
 class ConstellixAPIException(ProviderException):
     pass
@@ -447,6 +453,12 @@ class ConstellixProvider(BaseProvider):
             self.log, api_key, secret_key, ratelimit_delay
         )
         self._zone_records = {}
+
+    def _supports_warn_or_except(self, msg, fallback, record):
+        if _HAS_MANAGED_BY:
+            self.supports_warn_or_except(msg, fallback, record=record)
+        else:
+            self.supports_warn_or_except(msg, fallback)
 
     def _encode_notes(self, data):
         return ' '.join([f'{k}:{v}' for k, v in sorted(data.items())])
@@ -1108,12 +1120,13 @@ class ConstellixProvider(BaseProvider):
                     f'{incompatible_pools} in {record.fqdn}'
                 )
                 fallback = 'will ignore it'
-                self.supports_warn_or_except(msg, fallback)
+                self._supports_warn_or_except(msg, fallback, record)
 
                 record = record.copy()
                 for pool in record.dynamic.pools.values():
                     pool.data['fallback'] = None
-                desired.add_record(record, replace=True)
+                # lenient since the zone already accepted the record
+                desired.add_record(record, replace=True, lenient=True)
 
         return super()._process_desired_zone(desired)
 
